@@ -1,11 +1,24 @@
-import { load } from 'cheerio';
+import type { Context } from 'hono';
 import { renderToString } from 'hono/jsx/dom/server';
 
-import type { Route } from '@/types';
-import cache from '@/utils/cache';
-import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import type { Data, DataItem, Route } from '@/types';
+import ofetch from '@/utils/ofetch';
+import { getRouteLimit } from '@/utils/route-limit';
+import { compareDates, parseDate } from '@/utils/time';
+
+import type { ApiEpisodeItem, ApiResource, DownloadLinkEntity } from './utils';
+import { DownloadList, getPosterUrl, getResourceCategories, normalizeMultilineText, parseEpisodeDownloads, ROOT_URL } from './utils';
+
+interface LatestEpisodeItem extends ApiEpisodeItem {
+    resource?: ApiResource;
+}
+
+interface LatestResponse {
+    items?: LatestEpisodeItem[];
+    total?: number;
+    page?: number;
+    page_size?: number;
+}
 
 export const route: Route = {
     path: '/',
@@ -24,117 +37,94 @@ export const route: Route = {
     ],
 };
 
-async function handler(ctx) {
-    const limit = ctx.req.query('limit') ? Number(ctx.req.query('limit')) : 30;
+function renderLatestDescription(poster: string | undefined, alt: string, remark: string, intro: string, downloads: DownloadLinkEntity[]): string {
+    const introParagraphs = intro ? intro.split('\n') : [];
 
-    const rootUrl = 'https://www.fanxinzhui.com';
-    const currentUrl = new URL('lastest', rootUrl).href;
-
-    const { data: response } = await got(currentUrl);
-
-    const $ = load(response);
-
-    let items = $('a.la')
-        .slice(0, limit)
-        .toArray()
-        .map((item) => {
-            item = $(item);
-
-            const season = item.find('span.season').text();
-            const name = item.find('span.name').text();
-            const link = new URL(item.prop('href'), rootUrl).href;
-
-            return {
-                title: `${season} ${name}`,
-                link,
-                guid: `${link}#${season}`,
-                pubDate: timezone(parseDate(item.find('span.time').text()), 8),
-            };
-        });
-
-    items = await Promise.all(
-        items.map((item) =>
-            cache.tryGet(item.link, async () => {
-                const { data: detailResponse } = await got(item.link);
-
-                const content = load(detailResponse);
-
-                item.author = undefined;
-                item.category = [];
-
-                content('div.info ul li').each((_, el) => {
-                    el = content(el);
-
-                    const key = el.find('span').text().split(/:/, 1)[0];
-                    const value = el.contents().last().text().trim();
-
-                    if (key === '类型') {
-                        item.category = [...item.category, ...value.split(/\//)];
-                    } else if (key === '首播日期') {
-                        return;
-                    } else {
-                        item.author = `${item.author ? `${item.author}/` : ''}${value}`;
-                        item.category = [...item.category, ...value.split(/\//)].filter((c) => c !== '等');
-                    }
-                });
-
-                content('div.image').each((_, el) => {
-                    el = content(el);
-
-                    const image = el.find('img').prop('src');
-
-                    el.replaceWith(
-                        renderDescription(
-                            image
-                                ? [
-                                      {
-                                          src: image.replace(/@\d+,\d+\.\w+$/, ''),
-                                          alt: content('div.resource_title h2').text(),
-                                      },
-                                  ]
-                                : undefined
-                        )
-                    );
-                });
-
-                content('a.password').each((_, el) => {
-                    el = content(el);
-
-                    el.replaceWith(el.text());
-                });
-
-                item.description = content('div.middle_box').html();
-                item.enclosure_url = content('p.way span a').prop('href');
-
-                return item;
-            })
-        )
+    return renderToString(
+        <>
+            {poster ? (
+                <figure>
+                    <img src={poster} alt={alt} />
+                </figure>
+            ) : null}
+            {remark ? <p>{remark}</p> : null}
+            {introParagraphs.map((paragraph, index) => (
+                <p key={`intro-${index}`}>{paragraph}</p>
+            ))}
+            {downloads.length > 0 ? <DownloadList entities={downloads} /> : null}
+        </>
     );
+}
 
-    const title = $('title').text();
-    const image = new URL($('img.logo').prop('src'), rootUrl).href;
+async function handler(ctx: Context): Promise<Data> {
+    const limit = getRouteLimit(ctx, 30);
+    const currentUrl = new URL('lastest', ROOT_URL).href;
+    const apiUrl = new URL('api/v1/latest', ROOT_URL).href;
+
+    const response = await ofetch<LatestResponse>(apiUrl, {
+        query: {
+            page_size: Math.min(Math.max(30, limit), 100),
+        },
+    });
+
+    let items: DataItem[] = (response.items ?? [])
+        .filter((entry): entry is LatestEpisodeItem & { resource: ApiResource } => Boolean(entry.resource) && !entry.resource?.is_hidden)
+        .map((entry) => {
+            const { resource } = entry;
+            const season = entry.season_episode?.trim() || '';
+            const name = resource.cnname?.trim() || resource.enname?.trim() || '';
+            const title = [season, name].filter(Boolean).join(' ') || entry.item_name?.trim() || '';
+            const link = new URL(`rr/${entry.resource_id}`, ROOT_URL).href;
+
+            const authorParts = [resource.director, resource.writer, resource.actor].map((part) => part?.trim()).filter(Boolean);
+            const author = authorParts.length > 0 ? authorParts.join('/') : undefined;
+            const categories = getResourceCategories(resource);
+
+            const poster = getPosterUrl(resource);
+            const remark = resource.remark?.trim() || '';
+            const intro = normalizeMultilineText(resource.intro);
+            const downloads = parseEpisodeDownloads(entry.downloads, resource.close_resource);
+            const description = renderLatestDescription(poster, name, remark, intro, downloads);
+
+            const itemData: DataItem = {
+                title,
+                link,
+                guid: `${link}#${season || entry.id}`,
+            };
+
+            const pubDate = entry.created_at ? parseDate(entry.created_at) : undefined;
+            if (pubDate) {
+                itemData.pubDate = pubDate;
+            }
+
+            if (author) {
+                itemData.author = author;
+            }
+
+            if (categories.length > 0) {
+                itemData.category = categories;
+            }
+
+            if (description) {
+                itemData.description = description;
+            }
+
+            return itemData;
+        })
+        .filter((item) => item.title);
+
+    if (ctx.req.query('sorted') !== 'false') {
+        items = items.toSorted((a, b) => compareDates(b.pubDate, a.pubDate));
+    }
+    items = items.slice(0, limit);
 
     return {
         item: items,
-        title,
+        title: '最近更新 - 追新番',
         link: currentUrl,
-        description: $('meta[name="description"]').prop('content'),
+        description: '追新番提供最新日剧、日影资讯与高清字幕资源索引，支持磁力、电驴与网盘快捷获取。',
         language: 'zh',
-        image,
-        author: title.split(/_/).pop(),
-        allowEmpty: true,
+        image: new URL('logo.png', ROOT_URL).href,
+        author: '追新番',
     };
 }
-
-const renderDescription = (images: Array<{ src?: string; alt?: string }> | undefined): string =>
-    renderToString(
-        <>
-            {images?.map((image, index) =>
-                image?.src ? (
-                    <figure key={`${image.src}-${index}`}>
-                        <img src={image.src} alt={image.alt} />
-                    </figure>
-                ) : null
-            )}
-        </>
-    );
