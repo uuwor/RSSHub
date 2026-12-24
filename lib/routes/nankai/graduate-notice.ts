@@ -1,8 +1,9 @@
-import { Route } from '@/types';
-import got from '@/utils/got';
 import { load } from 'cheerio';
-import { parseDate } from '@/utils/parse-date';
+
+import type { Route } from '@/types';
 import cache from '@/utils/cache';
+import got from '@/utils/got';
+import { parseDate } from '@/utils/parse-date';
 import timezone from '@/utils/timezone';
 
 export const route: Route = {
@@ -68,7 +69,7 @@ export const route: Route = {
 
                 // 提取日期
                 const dateStr = $timeDiv.text().trim();
-                const pubDate = timezone(parseDate(dateStr, 'YYYY-MM-DD'), +8);
+                const pubDate = timezone(parseDate(dateStr, 'YYYY-MM-DD'), 8);
 
                 return {
                     title,

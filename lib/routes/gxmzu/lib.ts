@@ -1,7 +1,8 @@
-import { Route } from '@/types';
+import { load } from 'cheerio';
+
+import type { Route } from '@/types';
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch'; // 使用ofetch库代替got
-import { load } from 'cheerio';
 import { parseDate } from '@/utils/parse-date';
 import timezone from '@/utils/timezone';
 
@@ -46,7 +47,7 @@ async function handler() {
             return {
                 title: item.find('a').text(),
                 link: new URL(item.find('a').attr('href'), host).href,
-                pubDate: timezone(parseDate(item.find('span').text(), 'YYYY-MM-DD'), +8),
+                pubDate: timezone(parseDate(item.find('span').text(), 'YYYY-MM-DD'), 8),
             };
         });
 

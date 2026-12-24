@@ -1,9 +1,9 @@
-import { Route } from '@/types';
+import * as cheerio from 'cheerio';
 import type { Context } from 'hono';
 
+import type { Route } from '@/types';
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch';
-import * as cheerio from 'cheerio';
 import { parseDate } from '@/utils/parse-date';
 import timezone from '@/utils/timezone';
 
@@ -24,7 +24,7 @@ const handler = async (ctx: Context) => {
                 title: a.text(),
                 link: `https://www.chiphell.com/${a.attr('href')}`,
                 category: [$item.find('dd label').text()],
-                pubDate: timezone(parseDate($item.find('span.xg1').text()), +8),
+                pubDate: timezone(parseDate($item.find('span.xg1').text()), 8),
             };
         });
 

@@ -1,9 +1,10 @@
-import { Route } from '@/types';
+import { load } from 'cheerio';
+
+import type { Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { load } from 'cheerio';
-import timezone from '@/utils/timezone';
 import { parseDate } from '@/utils/parse-date';
+import timezone from '@/utils/timezone';
 
 export const route: Route = {
     path: '/global/:category?',
@@ -24,7 +25,7 @@ export const route: Route = {
         },
     ],
     name: '轉角國際 - 首頁',
-    maintainers: ['nczitzk'],
+    maintainers: ['nczitzk', 'pseudoyu'],
     handler,
     description: `| 首頁 | 編輯精選 | 熱門文章 |
 | ---- | -------- | -------- |
@@ -63,7 +64,7 @@ async function handler(ctx) {
             .toArray()
             .map((item) => {
                 const a = $(item);
-                const rawLink = a.attr('href').split('?')[0];
+                const rawLink = a.attr('href').split('?', 1)[0];
                 return {
                     title: config.titleExtractor(a),
                     link: rawLink.startsWith('http') ? rawLink : `${rootUrl}${rawLink}`,
@@ -79,7 +80,7 @@ async function handler(ctx) {
         const hotItems = getItems(categoriesConf.hot);
 
         const combinedItems = [...hotItems, ...defaultItems];
-        items = [...new Map(combinedItems.map((item) => [item.link, item])).values()];
+        items = new Map(combinedItems.map((item) => [item.link, item])).values().toArray();
     }
 
     items = await Promise.all(
@@ -93,7 +94,7 @@ async function handler(ctx) {
                 const content = load(detailResponse.data);
 
                 item.author = content('.article-content__authors-name').first().text().trim();
-                item.pubDate = timezone(parseDate(content('meta[property="article:published_time"]').attr('content')), +8);
+                item.pubDate = timezone(parseDate(content('meta[property="article:published_time"]').attr('content')), 8);
 
                 const mainImage = content('.article-content__focus').html();
                 const articleBodyHtml = content('.article-content__editor')

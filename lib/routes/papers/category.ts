@@ -1,20 +1,21 @@
-import { type Data, type DataItem, type Route, ViewType } from '@/types';
+import type { Cheerio, CheerioAPI } from 'cheerio';
+import { load } from 'cheerio';
+import type { Element } from 'domhandler';
+import type { Context } from 'hono';
 
-import { art } from '@/utils/render';
+import type { Data, DataItem, Route } from '@/types';
+import { ViewType } from '@/types';
 import ofetch from '@/utils/ofetch';
 import { parseDate } from '@/utils/parse-date';
 import timezone from '@/utils/timezone';
 
-import { type CheerioAPI, type Cheerio, load } from 'cheerio';
-import type { Element } from 'domhandler';
-import { type Context } from 'hono';
-import path from 'node:path';
+import { renderDescription } from './templates/description';
 
 export const handler = async (ctx: Context): Promise<Data> => {
     const { id } = ctx.req.param();
-    const limit: number = Number.parseInt(ctx.req.query('limit') ?? '50', 10);
+    const limit = Number(ctx.req.query('limit') ?? '50');
 
-    const baseUrl: string = 'https://papers.cool';
+    const baseUrl = 'https://papers.cool';
     const targetUrl: string = new URL(`${id}?show=${limit}`, baseUrl).href;
 
     const response = await ofetch(targetUrl);
@@ -49,19 +50,19 @@ export const handler = async (ctx: Context): Promise<Data> => {
                 };
             });
             const doi: string = $el.attr('id') as string;
-            const guid: string = `papers.cool-${doi}`;
+            const guid = `papers.cool-${doi}`;
             const upDatedStr: string | undefined = pubDateStr;
 
             let processedItem: DataItem = {
                 title,
-                pubDate: pubDateStr ? timezone(parseDate(pubDateStr), +0) : undefined,
+                pubDate: pubDateStr ? timezone(parseDate(pubDateStr), 0) : undefined,
                 link: linkUrl ? new URL(linkUrl, baseUrl).href : undefined,
                 category: categories,
                 author: authors,
                 doi,
                 guid,
                 id: guid,
-                updated: upDatedStr ? timezone(parseDate(upDatedStr), +0) : undefined,
+                updated: upDatedStr ? timezone(parseDate(upDatedStr), 0) : undefined,
                 language,
             };
 
@@ -78,9 +79,9 @@ export const handler = async (ctx: Context): Promise<Data> => {
                 };
             }
 
-            const description: string = art(path.join(__dirname, 'templates/description.art'), {
+            const description: string = renderDescription({
                 pdfUrl: enclosureUrl,
-                kimiUrl: `${targetUrl.replace(/[a-zA-Z0-9.]+$/, 'kimi')}?paper=${doi}`,
+                kimiUrl: `${targetUrl.replace(/[a-z0-9.]+$/i, 'kimi')}?paper=${doi}`,
                 authors,
                 summary: $el.find('p.summary').text(),
             });
@@ -350,8 +351,7 @@ To subscribe to [Artificial Intelligence (cs.AI)](https://papers.cool/arxiv/cs.A
 | ----------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
 | [arxiv/econ](https://rsshub.app/papers/category/arxiv/econ) | [arxiv/econ.EM](https://rsshub.app/papers/category/arxiv/econ.EM) | [arxiv/econ.GN](https://rsshub.app/papers/category/arxiv/econ.GN) | [arxiv/econ.TH](https://rsshub.app/papers/category/arxiv/econ.TH)    |
 
-</details>
-`,
+</details>`,
     categories: ['journal'],
     features: {
         requireConfig: false,
